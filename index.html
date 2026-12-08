@@ -1,0 +1,736 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Morning Buddy">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>Morning Buddy</title>
+<style>
+  html, body {
+    margin: 0; height: 100%; overflow: hidden; background: #000; color: #fff;
+    font-family: -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%;
+  }
+  body { position: fixed; top: 0; left: 0; right: 0; bottom: 0; }
+  .screen {
+    position: absolute; top: 0; left: 0; right: 0; bottom: 0;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; box-sizing: border-box;
+  }
+
+  /* ---------- clock ---------- */
+  .clock { background: #000; --main: #fff; --dim: #a9b6c0; }
+  .clock.night { --main: #b06a2c; --dim: #6a4220; }
+  .clock .main { color: #fff; color: var(--main); }
+  .clock .dim { color: #a9b6c0; color: var(--dim); }
+  .timeRow { display: flex; align-items: baseline; justify-content: center; line-height: 1; }
+  .time { font-size: 34vw; font-size: min(34vw, 40vh); font-weight: 200; letter-spacing: -0.03em; }
+  .ampm { font-size: 7vw; font-size: min(7.5vw, 8.5vh); margin-left: 0.25em; font-weight: 400; }
+  .date { font-size: 5.6vmin; margin-top: 1.2vmin; }
+  .wx { font-size: 7vmin; margin-top: 5vmin; }
+  .wxDetail { font-size: 4.4vmin; margin-top: 1vmin; }
+  .wxTip { font-size: 4.4vmin; margin-top: 1.4vmin; }
+  .alarmLine { font-size: 4.2vmin; margin-top: 5vmin; }
+  .goodnight {
+    margin-top: 4vmin; padding: 3vmin 7vmin; border-radius: 999px;
+    background: #3b3f9e; color: #fff; font-size: 5.6vmin; font-weight: 700;
+    box-shadow: 0 0 0 0 rgba(120, 130, 255, 0.6); animation: glow 2.4s infinite;
+  }
+  .goodnight small { display: block; font-size: 3.6vmin; font-weight: 400; opacity: 0.85; margin-top: 0.6vmin; }
+  .night .goodnight { background: #3a2410; color: #c98a4a; animation: none; }
+  @keyframes glow {
+    0% { box-shadow: 0 0 0 0 rgba(120, 130, 255, 0.55); }
+    70% { box-shadow: 0 0 0 4vmin rgba(120, 130, 255, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(120, 130, 255, 0); }
+  }
+  @media (orientation: landscape) {
+    .time { font-size: 31vh; }
+    .ampm { font-size: 7vh; }
+    .wx { margin-top: 2.5vmin; font-size: 6.4vmin; }
+    .alarmLine { margin-top: 2.5vmin; }
+    .goodnight { margin-top: 2.5vmin; padding: 2vmin 6vmin; }
+  }
+
+  /* ---------- ringing ---------- */
+  .ring { background: linear-gradient(#ff7a3d, #ffc94a); padding: 5vmin; }
+  .sun { font-size: 24vmin; line-height: 1; animation: bounce 1.2s ease-in-out infinite; }
+  @keyframes bounce { 0%,100% { transform: scale(1); } 50% { transform: scale(1.12); } }
+  .hello { font-size: 11vmin; font-weight: 800; margin-top: 2vmin; text-shadow: 0 2px 6px rgba(0,0,0,0.15); }
+  .ringTime { font-size: 7vmin; color: #fff4e0; margin-top: 1vmin; }
+  .hold {
+    margin-top: 7vmin; width: 78vmin; max-width: 340px; padding: 6vmin 0; border-radius: 999px;
+    background: #fff; color: #b4461a; font-size: 6.6vmin; font-weight: 800; line-height: 1.25;
+    box-shadow: 0 8px 20px rgba(150, 60, 0, 0.35); transition: background 0.2s, transform 0.2s;
+  }
+  .hold.pressed { background: #fff1c2; transform: scale(0.96); }
+  .tapHint { margin-top: 4vmin; font-size: 4.6vmin; font-weight: 700; }
+  @media (orientation: landscape) {
+    .sun { font-size: 16vmin; }
+    .hold { margin-top: 4vmin; padding: 4vmin 0; }
+  }
+
+  /* ---------- checklist ---------- */
+  .list {
+    background: linear-gradient(#1e3a8a, #3b82f6); justify-content: flex-start; align-items: stretch;
+    padding: 3vmin 3.5vmin 3vmin;
+  }
+  .list.done { background: linear-gradient(#15803d, #4ade80); }
+  .listTitle, .listWx, .progressText, .bar { -webkit-flex-shrink: 0; flex-shrink: 0; }
+  .listTitle { font-size: 7.4vmin; font-weight: 800; }
+  .listWx { font-size: 3.9vmin; color: #e0ecff; margin-top: 0.6vmin; }
+  .progressText { font-size: 4.2vmin; color: #e0ecff; margin: 1.6vmin 0 1vmin; }
+  .bar { height: 3.6vmin; border-radius: 99px; background: rgba(255,255,255,0.27); overflow: hidden; margin-bottom: 1.6vmin; }
+  .fill { height: 100%; border-radius: 99px; background: #4ade80; transition: width 0.3s; }
+  .done .fill { background: #fff; }
+  .rows { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  .row {
+    flex: 1; min-height: 0; display: flex; align-items: center; margin: 0.9vmin 0; padding: 0 4vmin;
+    background: #fff; border-radius: 4vmin; box-shadow: 0 2px 5px rgba(0,0,0,0.18);
+    transition: transform 0.08s;
+  }
+  .row:active { transform: scale(0.97); }
+  .row .emoji { font-size: 7vmin; width: 10vmin; text-align: center; }
+  .row .label { flex: 1; text-align: left; font-size: 6vmin; font-weight: 800; color: #1f2937; margin-left: 3vmin; }
+  .row .box {
+    width: 9vmin; height: 9vmin; border-radius: 50%; box-sizing: border-box; border: 0.9vmin solid #cbd5e1;
+    display: flex; align-items: center; justify-content: center; font-size: 6vmin; font-weight: 800; color: #fff;
+  }
+  .row.checked { background: #22c55e; }
+  .row.checked .label { color: #fff; }
+  .row.checked .box { background: #15803d; border: none; }
+  .celebrate { font-size: 9vmin; font-weight: 800; }
+  @media (orientation: landscape) {
+    .list { padding: 2vmin 4vmin; }
+    .listTitle { font-size: 6vmin; }
+    .row { margin: 0.6vmin 0; border-radius: 3vmin; }
+    .row .label { font-size: 5.2vmin; }
+    .row .emoji { font-size: 5.6vmin; }
+    .row .box { width: 6.6vmin; height: 6.6vmin; font-size: 4.6vmin; border-width: 0.7vmin; }
+    .listWx { font-size: 3.6vmin; }
+    .progressText { margin: 0.8vmin 0 0.6vmin; }
+    .bar { height: 2.6vmin; margin-bottom: 0.8vmin; }
+  }
+
+  /* ---------- grown-up settings ---------- */
+  #corner { position: fixed; top: 0; left: 0; width: 70px; height: 70px; z-index: 20; }
+  #settings {
+    position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 30; display: none;
+    background: rgba(0,0,0,0.75); overflow-y: auto; -webkit-overflow-scrolling: touch;
+  }
+  #settings.open { display: block; }
+  .panel {
+    margin: 24px auto; width: 88%; max-width: 420px; background: #1c1c1e; border-radius: 16px;
+    padding: 18px; box-sizing: border-box; font-size: 17px; color: #fff; text-align: left;
+  }
+  .panel h2 { margin: 0 0 12px; font-size: 21px; }
+  .panel .line { display: flex; align-items: center; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #333; }
+  .panel input[type=time] { font-size: 18px; padding: 6px 8px; border-radius: 8px; border: none; background: #2c2c2e; color: #fff; }
+  .panel .chips { display: flex; flex-wrap: wrap; padding: 10px 0; border-bottom: 1px solid #333; }
+  .chip { padding: 8px 10px; margin: 3px; border-radius: 99px; background: #2c2c2e; color: #aaa; font-size: 15px; }
+  .chip.on { background: #0a84ff; color: #fff; }
+  .btn { display: block; width: 100%; margin-top: 10px; padding: 12px; border-radius: 10px; border: none;
+         background: #2c2c2e; color: #0a84ff; font-size: 17px; font-weight: 600; text-align: center; }
+  .btn.primary { background: #0a84ff; color: #fff; }
+  .toggle { padding: 6px 14px; border-radius: 99px; background: #444; color: #fff; font-weight: 700; }
+  .toggle.on { background: #30d158; }
+  .note { font-size: 13px; color: #999; margin-top: 12px; line-height: 1.4; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="corner"></div>
+<div id="settings"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  // ------------------------------------------------------------ data
+  var TASKS = [
+    ['Wake Up', '⏰'], ['Get Dressed', '👕'], ['Eat Breakfast', '🍳'],
+    ['Brush Teeth', '🦷'], ['Make Bed', '🛏️'],
+    ['Turn Off Lights', '💡'], ['Comb Hair', '💇']
+  ];
+  var ALL = (1 << TASKS.length) - 1;
+  var DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  var DAY_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July',
+                'August', 'September', 'October', 'November', 'December'];
+  var RING_MAX_MS = 30 * 60 * 1000;
+  var CELEBRATE_MS = 5000;
+  var HOLD_SECONDS = 3;
+  var WEATHER_URL = 'https://api.open-meteo.com/v1/forecast?latitude=31.5455&longitude=-110.2773' +
+    '&current=temperature_2m,weather_code,is_day' +
+    '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max' +
+    '&temperature_unit=fahrenheit&timezone=America%2FPhoenix&forecast_days=1';
+
+  function load(key, dflt) {
+    try {
+      var v = localStorage.getItem('mb_' + key);
+      return v === null ? dflt : JSON.parse(v);
+    } catch (e) { return dflt; }
+  }
+  function save(key, val) {
+    try { localStorage.setItem('mb_' + key, JSON.stringify(val)); } catch (e) { /* ignore */ }
+  }
+  function dayKey(d) {
+    d = d || new Date();
+    return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+  }
+
+  var settings = load('settings', { on: true, h: 6, m: 30, days: [false, true, true, true, true, true, false] });
+  function saveSettings() { save('settings', settings); }
+
+  function checks() {
+    var c = load('checks', { day: '', mask: 0 });
+    return c.day === dayKey() ? c.mask : 0;
+  }
+  function setChecks(mask) { save('checks', { day: dayKey(), mask: mask }); }
+  function startMorning() { save('morningDay', dayKey()); setChecks(0); }
+  function checklistActive() { return load('morningDay', '') === dayKey() && checks() !== ALL; }
+
+  // ------------------------------------------------------------ time helpers
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function fmtTime(h, m) { return (h % 12 === 0 ? 12 : h % 12) + ':' + pad(m) + ' ' + (h < 12 ? 'AM' : 'PM'); }
+  function nextAlarm() {
+    if (!settings.on) return null;
+    var now = new Date();
+    for (var i = 0; i <= 7; i++) {
+      var d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i, settings.h, settings.m, 0, 0);
+      if (d > now && settings.days[d.getDay()]) return d;
+    }
+    return null;
+  }
+  function nextAlarmLabel() {
+    var a = nextAlarm();
+    if (!a) return null;
+    var now = new Date();
+    var today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    var aDay = new Date(a.getFullYear(), a.getMonth(), a.getDate());
+    var diff = Math.round((aDay - today) / 86400000);
+    var when = diff === 0 ? 'today' : diff === 1 ? 'tomorrow' : DAY_LONG[a.getDay()];
+    return fmtTime(settings.h, settings.m) + ' ' + when;
+  }
+  function isNight() {
+    var h = new Date().getHours();
+    return h >= 20 || h < (settings.on ? settings.h : 6);
+  }
+
+  // ------------------------------------------------------------ sound
+  // iPhones only allow sound after a tap, so the "Goodnight" button arms it.
+  // The chimes are composed right here (same notes as the Android version),
+  // so the app is a single file.
+  var SR = 32000;
+  function midi(n) { return 440 * Math.pow(2, (n - 69) / 12); }
+  function addNote(buf, start, kind, note, dur, vel) {
+    var f = midi(note), i0 = Math.floor(start * SR), n = Math.floor(dur * SR), TAU = 2 * Math.PI;
+    for (var k = 0; k < n && i0 + k < buf.length; k++) {
+      var t = k / SR, v;
+      if (kind === 0) { // marimba
+        v = Math.sin(TAU * f * t) + 0.35 * Math.sin(TAU * f * 3.93 * t) * Math.exp(-t * 18) +
+            0.10 * Math.sin(TAU * f * 9.2 * t) * Math.exp(-t * 40);
+        v *= Math.exp(-t * 5.5) * Math.min(1, t / 0.004);
+      } else { // bell
+        v = Math.sin(TAU * f * t) + 0.5 * Math.sin(TAU * f * 2.76 * t) * Math.exp(-t * 3) +
+            0.25 * Math.sin(TAU * f * 5.4 * t) * Math.exp(-t * 6);
+        v *= Math.exp(-t * 2.2) * Math.min(1, t / 0.003);
+      }
+      buf[i0 + k] += v * vel;
+    }
+  }
+  function finish(buf, loud) {
+    var peak = 0, i;
+    for (i = 0; i < buf.length; i++) peak = Math.max(peak, Math.abs(buf[i]));
+    var norm = Math.tanh(2.2), peak2 = 0;
+    for (i = 0; i < buf.length; i++) { buf[i] = Math.tanh(2.2 * buf[i] / peak) / norm; peak2 = Math.max(peak2, Math.abs(buf[i])); }
+    for (i = 0; i < buf.length; i++) buf[i] = buf[i] / peak2 * loud;
+    return buf;
+  }
+  function wavUrl(buf) {
+    var bytes = new DataView(new ArrayBuffer(44 + buf.length * 2));
+    function str(o, s) { for (var i = 0; i < s.length; i++) bytes.setUint8(o + i, s.charCodeAt(i)); }
+    str(0, 'RIFF'); bytes.setUint32(4, 36 + buf.length * 2, true); str(8, 'WAVE'); str(12, 'fmt ');
+    bytes.setUint32(16, 16, true); bytes.setUint16(20, 1, true); bytes.setUint16(22, 1, true);
+    bytes.setUint32(24, SR, true); bytes.setUint32(28, SR * 2, true); bytes.setUint16(32, 2, true);
+    bytes.setUint16(34, 16, true); str(36, 'data'); bytes.setUint32(40, buf.length * 2, true);
+    for (var i = 0; i < buf.length; i++) bytes.setInt16(44 + i * 2, Math.round(buf[i] * 32767), true);
+    return URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }));
+  }
+  function makeAlarm() {
+    var e8 = 60 / 132 / 2;
+    var mel = [72, 76, 79, 84, 83, 79, 76, 79, 74, 77, 81, 86, 84, 81, 77, 81,
+               76, 79, 84, 88, 86, 84, 79, 84, 77, 81, 84, 89, 88, 86, 84, 79];
+    var bass = [48, 50, 52, 53];
+    var total = mel.length * e8, n = Math.floor(total * SR);
+    var buf = new Float32Array(n + SR * 3), i;
+    for (i = 0; i < mel.length; i++) addNote(buf, i * e8, 0, mel[i], 1.2, i % 4 === 0 ? 1 : 0.8);
+    for (i = 0; i < bass.length; i++) {
+      addNote(buf, i * 8 * e8, 0, bass[i], 2.5, 0.9);
+      addNote(buf, i * 8 * e8, 0, bass[i] + 12, 2.0, 0.5);
+      addNote(buf, i * 8 * e8 + 4 * e8, 0, bass[i] + 7, 1.5, 0.5);
+      addNote(buf, i * 8 * e8, 1, mel[i * 8] + 12, 2.0, 0.35);
+    }
+    var loop = buf.subarray(0, n);
+    for (i = n; i < buf.length; i++) loop[i - n] += buf[i]; // wrap the tail so the loop is seamless
+    return wavUrl(finish(new Float32Array(loop), 0.97));
+  }
+  function makeDone() {
+    var n = Math.floor(2.6 * SR), buf = new Float32Array(n), notes = [72, 76, 79, 84, 88], i;
+    for (i = 0; i < notes.length; i++) addNote(buf, i * 0.09, 1, notes[i], 2.0, 0.9);
+    for (i = 0; i < 4; i++) addNote(buf, 0.5, 0, notes[i], 2.0, 0.6);
+    var fade = Math.floor(0.4 * SR);
+    for (i = 0; i < fade; i++) buf[n - fade + i] *= 1 - i / fade;
+    return wavUrl(finish(buf, 0.9));
+  }
+
+  var alarmEl = new Audio(makeAlarm());
+  alarmEl.loop = true;
+  alarmEl.preload = 'auto';
+  var doneEl = new Audio(makeDone());
+  doneEl.preload = 'auto';
+  var armed = false;
+  var soundBlocked = false;
+
+  // Plays an element silently for a moment: tells us whether sound is allowed.
+  function quietPlay(el) {
+    return new Promise(function (resolve) {
+      var finished = false;
+      function finish(ok) {
+        if (finished) return;
+        finished = true;
+        try { el.pause(); el.currentTime = 0; } catch (e) { /* ignore */ }
+        el.muted = false;
+        resolve(ok);
+      }
+      try {
+        el.muted = true;
+        var p = el.play();
+        if (p && p.then) p.then(function () { setTimeout(function () { finish(true); }, 60); },
+                                function () { finish(false); });
+        else setTimeout(function () { finish(!el.paused); }, 120);
+      } catch (e) { finish(false); }
+    });
+  }
+
+  function arm() {
+    var a = quietPlay(alarmEl);
+    quietPlay(doneEl);
+    a.then(function (ok) { armed = ok; render(true); });
+  }
+
+  // Every so often make sure sound is still allowed; if not, show Goodnight again.
+  function verifyArmed() {
+    if (ringing || !armed) return;
+    quietPlay(alarmEl).then(function (ok) {
+      if (!ringing && ok !== armed) { armed = ok; render(true); }
+    });
+  }
+
+  function playAlarm() {
+    alarmEl.muted = false;
+    try { alarmEl.currentTime = 0; } catch (e) { /* ignore */ }
+    var p = alarmEl.play();
+    soundBlocked = false;
+    if (p && p.then) {
+      p.then(function () { armed = true; }, function () {
+        soundBlocked = true;
+        armed = false;
+        if (shown === 'ring') render(true);
+      });
+    }
+  }
+  function stopSound() {
+    try { alarmEl.pause(); alarmEl.currentTime = 0; } catch (e) { /* ignore */ }
+  }
+  function playDone() {
+    try { doneEl.currentTime = 0; } catch (e) { /* ignore */ }
+    var p = doneEl.play();
+    if (p && p.catch) p.catch(function () {});
+  }
+
+  // ------------------------------------------------------------ alarm
+  var saved = load('ring', null);
+  var ringing = !!(saved && Date.now() - saved.start < RING_MAX_MS);
+  var ringStart = ringing ? saved.start : 0;
+  if (ringing) soundBlocked = true; // page was reopened mid-alarm: needs a tap for sound
+
+  function checkAlarm(now) {
+    if (ringing) {
+      if (now - ringStart > RING_MAX_MS) stopAlarm();
+      return;
+    }
+    if (!settings.on || !settings.days[now.getDay()]) return;
+    var at = new Date(now.getFullYear(), now.getMonth(), now.getDate(), settings.h, settings.m, 0, 0);
+    if (now >= at && now - at < RING_MAX_MS && load('firedDay', '') !== dayKey(now)) {
+      save('firedDay', dayKey(now));
+      startAlarm(at.getTime());
+    }
+  }
+  function startAlarm(start) {
+    ringing = true;
+    ringStart = start;
+    save('ring', { start: start });
+    setChecks(0);
+    playAlarm();
+    render(true);
+  }
+  function stopAlarm() {
+    ringing = false;
+    save('ring', null);
+    stopSound();
+    startMorning();
+    render(true);
+  }
+
+  // ------------------------------------------------------------ weather
+  var weather = load('weather', null);
+  function fetchWeather() {
+    if (!window.fetch) return;
+    fetch(WEATHER_URL).then(function (r) { return r.json(); }).then(function (j) {
+      weather = {
+        temp: Math.round(j.current.temperature_2m),
+        code: j.current.weather_code,
+        isDay: j.current.is_day === 1,
+        high: Math.round(j.daily.temperature_2m_max[0]),
+        low: Math.round(j.daily.temperature_2m_min[0]),
+        rain: j.daily.precipitation_probability_max[0] || 0,
+        at: Date.now()
+      };
+      save('weather', weather);
+      if (shown === 'clock') updateClock();
+      else if (shown === 'list') render(true);
+    }).catch(function () { /* keep the last reading */ });
+  }
+  function wxDesc(w) {
+    var c = w.code;
+    if (c === 0) return w.isDay ? 'Sunny' : 'Clear';
+    if (c === 1) return 'Mostly clear';
+    if (c === 2) return 'Partly cloudy';
+    if (c === 3) return 'Cloudy';
+    if (c === 45 || c === 48) return 'Foggy';
+    if (c >= 51 && c <= 57) return 'Drizzle';
+    if (c >= 61 && c <= 67) return 'Rain';
+    if (c >= 71 && c <= 77) return 'Snow';
+    if (c >= 80 && c <= 82) return 'Rain showers';
+    if (c === 85 || c === 86) return 'Snow showers';
+    if (c >= 95) return 'Thunderstorms';
+    return '';
+  }
+  function wxEmoji(w) {
+    var c = w.code;
+    if (c === 0) return w.isDay ? '☀️' : '🌙';
+    if (c === 1 || c === 2) return w.isDay ? '⛅' : '☁️';
+    if (c === 3) return '☁️';
+    if (c === 45 || c === 48) return '🌫️';
+    if ((c >= 51 && c <= 67) || (c >= 80 && c <= 82)) return '🌧️';
+    if ((c >= 71 && c <= 77) || c === 85 || c === 86) return '❄️';
+    if (c >= 95) return '⛈️';
+    return '🌡️';
+  }
+  function wxTip(w) {
+    var c = w.code;
+    if (w.rain >= 40 || (c >= 51 && c <= 67) || (c >= 80 && c <= 82) || c >= 95) return '☔ Bring a rain jacket!';
+    if (w.temp < 40) return '❄️ Cold! Wear a warm jacket.';
+    if (w.temp < 55) return '🧥 Wear a jacket today.';
+    if (w.high >= 95) return '💧 Hot day — bring water!';
+    return null;
+  }
+
+  // ------------------------------------------------------------ rendering
+  var app = document.getElementById('app');
+  var shown = null;
+  var shownNight = null;
+  var celebrateUntil = 0;
+  var els = {};
+
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+
+  function wantedMode() {
+    if (ringing) return 'ring';
+    if (checklistActive() || Date.now() < celebrateUntil) return 'list';
+    return 'clock';
+  }
+
+  function render(force) {
+    var mode = wantedMode();
+    var night = isNight();
+    if (!force && mode === shown && (mode !== 'clock' || night === shownNight)) {
+      if (mode === 'clock') updateClock();
+      else if (mode === 'ring') updateRing();
+      return;
+    }
+    shown = mode;
+    shownNight = night;
+    app.innerHTML = '';
+    els = {};
+    if (mode === 'ring') buildRing();
+    else if (mode === 'list') buildList();
+    else buildClock(night);
+  }
+
+  // ---- clock ----
+  function buildClock(night) {
+    var s = el('div', 'screen clock' + (night ? ' night' : ''));
+    var row = el('div', 'timeRow main');
+    els.time = el('div', 'time');
+    els.ampm = el('div', 'ampm dim');
+    row.appendChild(els.time);
+    row.appendChild(els.ampm);
+    s.appendChild(row);
+    els.date = el('div', 'date dim');
+    s.appendChild(els.date);
+    els.wx = el('div', 'wx main');
+    els.wxDetail = el('div', 'wxDetail dim');
+    els.wxTip = el('div', 'wxTip main');
+    s.appendChild(els.wx);
+    s.appendChild(els.wxDetail);
+    s.appendChild(els.wxTip);
+    els.alarm = el('div', 'alarmLine dim');
+    s.appendChild(els.alarm);
+    if (!armed && settings.on) {
+      var gn = el('div', 'goodnight');
+      gn.innerHTML = '🌙 Goodnight!<small>Tap me to turn on the alarm</small>';
+      gn.addEventListener('click', arm);
+      s.appendChild(gn);
+    }
+    app.appendChild(s);
+    updateClock();
+  }
+
+  function updateClock() {
+    if (!els.time) return;
+    var now = new Date();
+    var h = now.getHours();
+    els.time.textContent = (h % 12 === 0 ? 12 : h % 12) + ':' + pad(now.getMinutes());
+    els.ampm.textContent = h < 12 ? 'AM' : 'PM';
+    els.date.textContent = DAY_LONG[now.getDay()] + ', ' + MONTHS[now.getMonth()] + ' ' + now.getDate();
+    if (weather) {
+      els.wx.textContent = wxEmoji(weather) + '  ' + weather.temp + '°  ' + wxDesc(weather);
+      var d = 'High ' + weather.high + '°  ·  Low ' + weather.low + '°';
+      if (weather.rain > 0) d += '  ·  ' + weather.rain + '% rain';
+      els.wxDetail.textContent = d;
+      els.wxTip.textContent = wxTip(weather) || '';
+    } else {
+      els.wx.textContent = 'Getting the weather…';
+    }
+    var next = nextAlarmLabel();
+    els.alarm.textContent = next ? '⏰  Alarm ' + next + (armed ? '  ✓' : '') : 'Alarm off';
+  }
+
+  // ---- ringing ----
+  function buildRing() {
+    var s = el('div', 'screen ring');
+    s.appendChild(el('div', 'sun', '☀️'));
+    s.appendChild(el('div', 'hello', 'Good morning!'));
+    els.ringTime = el('div', 'ringTime');
+    s.appendChild(els.ringTime);
+    var b = el('div', 'hold');
+    b.innerHTML = 'Press and hold<br>to turn off';
+    s.appendChild(b);
+    if (soundBlocked) {
+      s.appendChild(el('div', 'tapHint', '🔊 Tap the sun for music!'));
+      s.addEventListener('click', function () { if (soundBlocked) { playAlarm(); render(true); } });
+    }
+    setupHold(b);
+    app.appendChild(s);
+    updateRing();
+  }
+
+  function updateRing() {
+    if (!els.ringTime) return;
+    var now = new Date();
+    els.ringTime.textContent = fmtTime(now.getHours(), now.getMinutes());
+  }
+
+  function setupHold(b) {
+    var left = 0;
+    var timer = null;
+    function reset() {
+      clearTimeout(timer);
+      timer = null;
+      b.className = 'hold';
+      b.innerHTML = 'Press and hold<br>to turn off';
+    }
+    function step() {
+      if (left <= 0) {
+        timer = null;
+        b.innerHTML = 'Good job! ☀️';
+        stopAlarm();
+        return;
+      }
+      b.innerHTML = 'Keep holding…<br>' + left;
+      left--;
+      timer = setTimeout(step, 1000);
+    }
+    function down(e) {
+      e.preventDefault();
+      if (soundBlocked) playAlarm(); // a tap also unblocks the sound
+      if (timer) return;
+      left = HOLD_SECONDS;
+      b.className = 'hold pressed';
+      step();
+    }
+    function up(e) {
+      e.preventDefault();
+      if (timer) reset();
+    }
+    b.addEventListener('touchstart', down);
+    b.addEventListener('touchend', up);
+    b.addEventListener('touchcancel', up);
+    b.addEventListener('mousedown', down);
+    b.addEventListener('mouseup', up);
+    b.addEventListener('mouseleave', up);
+  }
+
+  // ---- checklist ----
+  function buildList() {
+    var mask = checks();
+    var done = mask === ALL;
+    var count = 0;
+    for (var i = 0; i < TASKS.length; i++) if (mask & (1 << i)) count++;
+
+    var s = el('div', 'screen list' + (done ? ' done' : ''));
+    s.appendChild(el('div', 'listTitle', done ? '🎉 All done! Great job!' : 'Good morning! ☀️'));
+    if (weather) {
+      var tip = wxTip(weather);
+      s.appendChild(el('div', 'listWx', wxEmoji(weather) + ' ' + weather.temp + '° now, high ' +
+        weather.high + '°' + (tip ? '  —  ' + tip : '')));
+    }
+    s.appendChild(el('div', 'progressText', count + ' of ' + TASKS.length + ' done'));
+    var bar = el('div', 'bar');
+    var fill = el('div', 'fill');
+    fill.style.width = (100 * count / TASKS.length) + '%';
+    bar.appendChild(fill);
+    s.appendChild(bar);
+
+    var rows = el('div', 'rows');
+    TASKS.forEach(function (t, idx) {
+      var checked = (mask & (1 << idx)) !== 0;
+      var r = el('div', 'row' + (checked ? ' checked' : ''));
+      r.appendChild(el('div', 'emoji', t[1]));
+      r.appendChild(el('div', 'label', t[0]));
+      r.appendChild(el('div', 'box', checked ? '✓' : ''));
+      r.addEventListener('click', function () { toggleTask(idx); });
+      rows.appendChild(r);
+    });
+    s.appendChild(rows);
+    app.appendChild(s);
+  }
+
+  function toggleTask(idx) {
+    var before = checks();
+    if (before === ALL) return; // already celebrating
+    var after = before ^ (1 << idx);
+    setChecks(after);
+    if (after === ALL) {
+      // celebrate for 5 seconds, then back to the clock until the next alarm
+      celebrateUntil = Date.now() + CELEBRATE_MS;
+      playDone();
+      setTimeout(function () { render(false); }, CELEBRATE_MS + 100);
+    }
+    render(true);
+  }
+
+  // ------------------------------------------------------------ grown-up settings (5 taps, top-left)
+  var corner = document.getElementById('corner');
+  var panel = document.getElementById('settings');
+  var taps = 0;
+  var firstTap = 0;
+  corner.addEventListener('click', function () {
+    var now = Date.now();
+    if (now - firstTap > 3000) { firstTap = now; taps = 0; }
+    if (++taps >= 5) { taps = 0; openSettings(); }
+  });
+
+  function openSettings() {
+    panel.innerHTML = '';
+    var p = el('div', 'panel');
+    p.appendChild(el('h2', null, 'Morning Buddy settings'));
+
+    var l1 = el('div', 'line');
+    l1.appendChild(el('span', null, 'Alarm'));
+    var tg = el('span', 'toggle' + (settings.on ? ' on' : ''), settings.on ? 'ON' : 'OFF');
+    tg.addEventListener('click', function () { settings.on = !settings.on; saveSettings(); openSettings(); render(true); });
+    l1.appendChild(tg);
+    p.appendChild(l1);
+
+    var l2 = el('div', 'line');
+    l2.appendChild(el('span', null, 'Alarm time'));
+    var ti = document.createElement('input');
+    ti.type = 'time';
+    ti.value = pad(settings.h) + ':' + pad(settings.m);
+    ti.addEventListener('change', function () {
+      var parts = ti.value.split(':');
+      if (parts.length >= 2) {
+        settings.h = parseInt(parts[0], 10);
+        settings.m = parseInt(parts[1], 10);
+        saveSettings();
+        openSettings();
+        render(true);
+      }
+    });
+    l2.appendChild(ti);
+    p.appendChild(l2);
+
+    var chips = el('div', 'chips');
+    DAY_SHORT.forEach(function (name, d) {
+      var c = el('span', 'chip' + (settings.days[d] ? ' on' : ''), name);
+      c.addEventListener('click', function () {
+        settings.days[d] = !settings.days[d];
+        saveSettings();
+        openSettings();
+        render(true);
+      });
+      chips.appendChild(c);
+    });
+    p.appendChild(chips);
+
+    var next = nextAlarmLabel();
+    p.appendChild(el('div', 'note', (next ? 'Next alarm: ' + next + '. ' : 'No alarm set. ') +
+      (armed ? 'Alarm sound is ready ✓' : 'Alarm sound is NOT armed yet — tap "Goodnight" on the clock (or test the alarm).')));
+
+    var test = el('button', 'btn primary', 'Test the alarm now');
+    test.addEventListener('click', function () { closeSettings(); startAlarm(Date.now()); });
+    p.appendChild(test);
+    var start = el('button', 'btn', 'Start the checklist now');
+    start.addEventListener('click', function () { closeSettings(); startMorning(); render(true); });
+    p.appendChild(start);
+    var close = el('button', 'btn', 'Close');
+    close.addEventListener('click', closeSettings);
+    p.appendChild(close);
+
+    p.appendChild(el('div', 'note',
+      'To leave Morning Buddy, triple-click the Home button and enter your Guided Access passcode.'));
+    panel.appendChild(p);
+    panel.className = 'open';
+  }
+  function closeSettings() { panel.className = ''; }
+
+  // ------------------------------------------------------------ start
+  document.addEventListener('touchmove', function (e) {
+    if (!panel.contains(e.target)) e.preventDefault();
+  }, { passive: false });
+
+  render(true);
+  fetchWeather();
+  setInterval(function () { checkAlarm(new Date()); render(false); }, 1000);
+  setInterval(fetchWeather, 30 * 60 * 1000);
+  setInterval(verifyArmed, 30 * 60 * 1000);
+
+  // test hooks (used only when checking the layout on a computer)
+  window.__mb = { alarmUrl: alarmEl.src, doneUrl: doneEl.src, startAlarm: startAlarm, stopAlarm: stopAlarm, startMorning: startMorning,
+                  toggleTask: toggleTask, openSettings: openSettings, render: render,
+                  setArmed: function (v) { armed = v; render(true); } };
+})();
+</script>
+</body>
+</html>
