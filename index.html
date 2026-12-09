@@ -119,6 +119,18 @@
     .bar { height: 2.6vmin; margin-bottom: 0.8vmin; }
   }
 
+  /* ---------- game time ---------- */
+  .wait { background: linear-gradient(#4c1d95, #7c3aed); padding: 5vmin; }
+  .wait .pad { font-size: 22vmin; line-height: 1; }
+  .wait .waitHead { font-size: 7vmin; font-weight: 800; margin-top: 3vmin; }
+  .wait .count { font-size: 22vmin; font-weight: 200; line-height: 1.05; margin-top: 1vmin; }
+  .wait .today { font-size: 5vmin; color: #ddd6fe; margin-top: 3vmin; }
+  .wait .now { font-size: 4.2vmin; color: #c4b5fd; margin-top: 4vmin; }
+  @media (orientation: landscape) {
+    .wait .pad { font-size: 14vmin; }
+    .wait .count { font-size: 18vmin; }
+  }
+
   /* ---------- grown-up settings ---------- */
   #corner { position: fixed; top: 0; left: 0; width: 70px; height: 70px; z-index: 20; }
   #settings {
@@ -148,6 +160,7 @@
 <div id="app"></div>
 <div id="corner"></div>
 <div id="settings"></div>
+<script src="games.js?v=3"></script>
 
 <script>
 (function () {
@@ -168,6 +181,9 @@
   var RING_MAX_MS = 30 * 60 * 1000;
   var CELEBRATE_MS = 5000;
   var HOLD_SECONDS = 3;
+  var GAME_LOCK_MS = 10 * 60 * 1000;  // no games until 10 minutes after the alarm is turned off
+  var GAME_PLAY_MS = 10 * 60 * 1000;  // play time, then back to the clock
+  var GAME_BYE_MS = 5000;             // "time's up" message before the clock comes back
   var WEATHER_URL = 'https://api.open-meteo.com/v1/forecast?latitude=31.5455&longitude=-110.2773' +
     '&current=temperature_2m,weather_code,is_day' +
     '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max' +
@@ -195,8 +211,30 @@
     return c.day === dayKey() ? c.mask : 0;
   }
   function setChecks(mask) { save('checks', { day: dayKey(), mask: mask }); }
-  function startMorning() { save('morningDay', dayKey()); setChecks(0); }
+  function startMorning() { save('morningDay', dayKey()); save('silencedAt', Date.now()); setChecks(0); }
   function checklistActive() { return load('morningDay', '') === dayKey() && checks() !== ALL; }
+
+  // ------------------------------------------------------------ daily game
+  // One game a day, picked at random without repeats until all have been played.
+  function pickGame() {
+    var ids = window.MBGames.list.map(function (g) { return g.id; });
+    var bag = load('gameBag', []).filter(function (id) { return ids.indexOf(id) >= 0; });
+    if (!bag.length) bag = ids.slice();
+    var id = bag.splice(Math.floor(Math.random() * bag.length), 1)[0];
+    save('gameBag', bag);
+    return id;
+  }
+  // Today's game, once the checklist is finished; null otherwise.
+  function gameToday() {
+    if (!window.MBGames || load('morningDay', '') !== dayKey() || checks() !== ALL) return null;
+    var g = load('game', null);
+    if (!g || g.day !== dayKey() || !window.MBGames.find(g.id)) {
+      g = { day: dayKey(), id: pickGame(), start: 0, over: false };
+      save('game', g);
+    }
+    return g;
+  }
+  function gameUnlockAt() { return load('silencedAt', 0) + GAME_LOCK_MS; }
 
   // ------------------------------------------------------------ time helpers
   function pad(n) { return (n < 10 ? '0' : '') + n; }
@@ -376,6 +414,7 @@
     }
   }
   function startAlarm(start) {
+    preview = false;
     ringing = true;
     ringStart = start;
     save('ring', { start: start });
@@ -451,6 +490,9 @@
   var shownNight = null;
   var celebrateUntil = 0;
   var els = {};
+  var activeGame = null;   // the running game, if any
+  var preview = false;     // grown-up is trying the games from settings
+  var previewId = null;
 
   function el(tag, cls, text) {
     var e = document.createElement(tag);
@@ -461,7 +503,16 @@
 
   function wantedMode() {
     if (ringing) return 'ring';
+    if (preview) return 'preview';
     if (checklistActive() || Date.now() < celebrateUntil) return 'list';
+    var g = gameToday();
+    if (g && !g.over) {
+      var now = Date.now();
+      if (now < gameUnlockAt()) return 'wait';
+      if (!g.start || now < g.start + GAME_PLAY_MS + GAME_BYE_MS) return 'game';
+      g.over = true;
+      save('game', g);
+    }
     return 'clock';
   }
 
@@ -471,14 +522,20 @@
     if (!force && mode === shown && (mode !== 'clock' || night === shownNight)) {
       if (mode === 'clock') updateClock();
       else if (mode === 'ring') updateRing();
+      else if (mode === 'wait') updateWait();
+      else if (mode === 'game') updateGame();
       return;
     }
     shown = mode;
     shownNight = night;
+    if (activeGame) { activeGame.destroy(); activeGame = null; }
     app.innerHTML = '';
     els = {};
     if (mode === 'ring') buildRing();
     else if (mode === 'list') buildList();
+    else if (mode === 'wait') buildWait();
+    else if (mode === 'game') buildGame();
+    else if (mode === 'preview') buildPreview();
     else buildClock(night);
   }
 
@@ -596,6 +653,68 @@
     b.addEventListener('mouseleave', up);
   }
 
+  // ---- waiting for game time ----
+  function fmtLeft(ms) {
+    var s = Math.max(0, Math.ceil(ms / 1000));
+    return Math.floor(s / 60) + ':' + pad(s % 60);
+  }
+  function buildWait() {
+    var g = gameToday();
+    var gm = window.MBGames.find(g.id);
+    var s = el('div', 'screen wait');
+    s.appendChild(el('div', 'pad', '🎮'));
+    s.appendChild(el('div', 'waitHead', 'Game time in'));
+    els.count = el('div', 'count');
+    s.appendChild(els.count);
+    s.appendChild(el('div', 'today', 'Today\'s game: ' + gm.emoji + ' ' + gm.name));
+    els.now = el('div', 'now');
+    s.appendChild(els.now);
+    app.appendChild(s);
+    updateWait();
+  }
+  function updateWait() {
+    if (!els.count) return;
+    els.count.textContent = fmtLeft(gameUnlockAt() - Date.now());
+    var now = new Date();
+    els.now.textContent = 'It\'s ' + fmtTime(now.getHours(), now.getMinutes());
+  }
+
+  // ---- game time ----
+  function buildGame() {
+    var g = gameToday();
+    if (!g.start) { g.start = Date.now(); save('game', g); }
+    els.game = g;
+    els.byeShown = false;
+    activeGame = window.MBGames.run(app, window.MBGames.find(g.id), {
+      exitLabel: 'Done', confirmExit: true,
+      onExit: function () { g.over = true; save('game', g); render(true); }
+    });
+    updateGame();
+  }
+  function updateGame() {
+    if (!activeGame || !els.game) return;
+    var left = els.game.start + GAME_PLAY_MS - Date.now();
+    if (left > 0) {
+      activeGame.setTime('⏱ ' + fmtLeft(left));
+    } else if (!els.byeShown) {
+      els.byeShown = true;
+      activeGame.setTime('⏱ 0:00');
+      activeGame.finish('⏰', 'Time\'s up!', 'Great playing! See you tomorrow for a new game.');
+    }
+  }
+
+  // ---- grown-up game preview ----
+  function buildPreview() {
+    if (!previewId) {
+      window.MBGames.menu(app, function (id) { previewId = id; render(true); },
+        function () { preview = false; render(true); });
+      return;
+    }
+    activeGame = window.MBGames.run(app, window.MBGames.find(previewId), {
+      exitLabel: '✕ All games', onExit: function () { previewId = null; render(true); }
+    });
+  }
+
   // ---- checklist ----
   function buildList() {
     var mask = checks();
@@ -708,6 +827,22 @@
     var test = el('button', 'btn primary', 'Test the alarm now');
     test.addEventListener('click', function () { closeSettings(); startAlarm(Date.now()); });
     p.appendChild(test);
+    if (window.MBGames) {
+      var g = gameToday(), gmsg;
+      if (g && !g.over) {
+        var gm = window.MBGames.find(g.id);
+        gmsg = 'Today\'s game: ' + gm.emoji + ' ' + gm.name + (Date.now() < gameUnlockAt() ?
+          ' (unlocks at ' + fmtTime(new Date(gameUnlockAt()).getHours(), new Date(gameUnlockAt()).getMinutes()) + ')' : '');
+      } else if (g) {
+        gmsg = 'Today\'s game (' + window.MBGames.find(g.id).name + ') is finished.';
+      } else {
+        gmsg = 'A random mini game unlocks after the checklist is done, at least 10 minutes after the alarm is turned off. Play time is 10 minutes.';
+      }
+      p.appendChild(el('div', 'note', gmsg));
+      var tryGames = el('button', 'btn', '🎮 Try the mini games');
+      tryGames.addEventListener('click', function () { closeSettings(); preview = true; previewId = null; render(true); });
+      p.appendChild(tryGames);
+    }
     var start = el('button', 'btn', 'Start the checklist now');
     start.addEventListener('click', function () { closeSettings(); startMorning(); render(true); });
     p.appendChild(start);
@@ -736,7 +871,8 @@
   // test hooks (used only when checking the layout on a computer)
   window.__mb = { alarmUrl: alarmEl.src, doneUrl: doneEl.src, startAlarm: startAlarm, stopAlarm: stopAlarm, startMorning: startMorning,
                   toggleTask: toggleTask, openSettings: openSettings, render: render,
-                  setArmed: function (v) { armed = v; render(true); } };
+                  setArmed: function (v) { armed = v; render(true); },
+                  mode: function () { return shown; }, game: function () { return activeGame; } };
 })();
 </script>
 <script>

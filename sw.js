@@ -1,11 +1,11 @@
 // Morning Buddy service worker: always asks the server for the newest copy
 // (skipping the browser's 10-minute cache) and falls back to the last saved
 // copy only when offline.
-var CACHE = 'morning-buddy-v2';
+var CACHE = 'morning-buddy-v3';
 
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) {
-    return c.addAll(['./', 'index.html', 'manifest.json', 'icon-192-v2.png', 'icon-512-v2.png']);
+    return c.addAll(['./', 'index.html', 'manifest.json', 'games.js', 'icon-192-v2.png', 'icon-512-v2.png']);
   }).then(function () { return self.skipWaiting(); }));
 });
 
