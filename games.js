@@ -978,24 +978,28 @@
   // ------------------------------------------------------------ 6. Rock Launcher (slingshot physics)
   def({
     id: 'launcher', name: 'Rock Launcher', emoji: '🤖',
-    how: 'Pull back on the slingshot and let go to fling a rock. Knock over the towers and bonk all the robots! You have 8 rocks.',
+    how: 'Pull back on the slingshot and let go to fling a rock. Knock the robots off their towers! You have 10 rocks.',
     make: function (A) {
-      var W = A.W, H = A.H, GY = H - 34, GRAV = 600, SHOTS = 8;
+      var W = A.W, H = A.H, GY = H - 34, GRAV = 600, SHOTS = 10;
       var b = Math.round(Math.min(W, H) / 15);
       var sling = { x: Math.max(60, W * 0.14), y: GY - Math.min(110, H * 0.28) };
       var maxPull = 80, maxV = Math.sqrt(GRAV * (W - sling.x)) * 1.12;
       var bodies = [], booms = [], shots = SHOTS, rock = null, aim = null, robotsLeft = 0, endT = 0, ended = false;
-      function box(x, y, kind) { bodies.push({ x: x, y: y, w: b, h: b, vx: 0, vy: 0, kind: kind, alive: true }); if (kind === 'bot') robotsLeft++; }
+      function box(x, y, kind) {
+        bodies.push({ x: x, y: y, w: b, h: b, vx: 0, vy: 0, kind: kind, alive: true, high: y < GY - b - 1 });
+        if (kind === 'bot') robotsLeft++;
+      }
+      // a robot sits on top of each tower; knocking it to the ground counts as a bonk
       function tower(cx, cols, rows) {
         var x0 = cx - (cols * (b + 2)) / 2;
         for (var c = 0; c < cols; c++) for (var r = 0; r < rows; r++) box(x0 + c * (b + 2), GY - (r + 1) * b, 'wood');
         box(cx - b / 2, GY - (rows + 1) * b, 'bot');
       }
-      var span = W - sling.x - 60;
-      tower(sling.x + span * 0.42, 2, 3);
-      tower(sling.x + span * 0.68, 1, 5);
-      tower(sling.x + span * 0.95, 2, 4);
-      box(sling.x + span * 0.55, GY - b, 'bot');
+      var span = W - sling.x - 40;
+      tower(sling.x + span * 0.36, 1, 2);
+      tower(sling.x + span * 0.58, 2, 3);
+      tower(sling.x + span * 0.78, 1, 3);
+      tower(sling.x + span * 0.96, 1, 2);
       function hud() { A.score('🤖 ' + robotsLeft + '  Rocks ' + shots); }
       hud();
       function pop(o) {
@@ -1019,7 +1023,7 @@
             o = bodies[i];
             if (!o.alive) continue;
             if (o.y + o.h > GY) {
-              if (o.vy > 330) pop(o);
+              if (o.vy > 330 || (o.high && o.kind === 'bot')) pop(o);
               o.y = GY - o.h;
               if (o.vy > 0) o.vy = 0;
               o.vx *= 0.92;
@@ -1035,14 +1039,14 @@
                 var s = o.x < p.x ? -1 : 1;
                 o.x += s * ox / 2;
                 p.x -= s * ox / 2;
-                if (Math.abs(o.vx - p.vx) > 240) { pop(o); pop(p); }
+                if (Math.abs(o.vx - p.vx) > 140) { pop(o); pop(p); }
                 var avg = (o.vx + p.vx) / 2;
                 o.vx = avg;
                 p.vx = avg;
               } else {
                 var top = o.y < p.y ? o : p, bot = top === o ? p : o;
                 top.y -= oy;
-                if (top.vy - bot.vy > 300) { pop(top); pop(bot); }
+                if (top.vy - bot.vy > 200) { pop(top); pop(bot); }
                 if (top.vy > bot.vy) top.vy = bot.vy;
                 top.vx += (bot.vx - top.vx) * 0.25;
               }
@@ -1069,8 +1073,8 @@
           var dx = rock.x - nx, dy = rock.y - ny, d = Math.sqrt(dx * dx + dy * dy);
           if (d >= R) continue;
           var sp = Math.sqrt(rock.vx * rock.vx + rock.vy * rock.vy);
-          if (o.kind === 'bot' && sp > 90) { pop(o); continue; }
-          o.vx += rock.vx * 0.55;
+          if (o.kind === 'bot' && sp > 40) { pop(o); continue; }
+          o.vx += rock.vx * 0.8;
           o.vy += Math.min(0, rock.vy * 0.3);
           if (d > 0.001) { rock.x = nx + dx / d * R; rock.y = ny + dy / d * R; }
           else rock.x = o.x - R;
@@ -1086,6 +1090,7 @@
         return { x: dx, y: dy };
       }
       return {
+        _bots: function () { return bodies.filter(function (o) { return o.alive && o.kind === 'bot'; }).map(function (o) { return [o.x + o.w / 2, o.y + o.h / 2]; }); },
         down: function (x, y) {
           if (rock || shots <= 0 || ended) return;
           if (Math.abs(x - sling.x) < 90 && Math.abs(y - sling.y) < 110) aim = pullVec(x, y);
@@ -1612,85 +1617,92 @@
     }
   });
 
-  // ------------------------------------------------------------ 12. Number Merge (sliding tiles)
+  // ------------------------------------------------------------ 12. Hamster Bop (tap the pop-ups)
   def({
-    id: 'merge', name: 'Number Merge', emoji: '🔢',
-    how: 'Swipe to slide all the tiles. When two tiles with the same number touch, they join together! Make a 256 tile to win.',
+    id: 'bop', name: 'Hamster Bop', emoji: '🐹',
+    how: 'Hamsters pop out of their holes. Tap them fast to bop them! Don\'t tap the bees. Bop 50 hamsters to win. If 10 get away, try again.',
     make: function (A) {
-      var W = A.W, H = A.H, N = 4, GOAL = 256;
-      var size = Math.min(W, H) - 24, gap = 10, cs = (size - gap * (N + 1)) / N;
-      var ox = (W - size) / 2, oy = (H - size) / 2;
-      var grid = [], best = 2, pop = {};
-      for (var i = 0; i < N * N; i++) grid.push(0);
-      var COL = { 2: '#fef3c7', 4: '#fde68a', 8: '#fdba74', 16: '#fb923c', 32: '#f87171', 64: '#ef4444',
-                  128: '#a3e635', 256: '#22c55e', 512: '#14b8a6' };
-      function add() {
-        var empty = [];
-        for (var i = 0; i < grid.length; i++) if (!grid[i]) empty.push(i);
-        if (!empty.length) return;
-        var k = empty[A.randInt(empty.length)];
-        grid[k] = Math.random() < 0.9 ? 2 : 4;
-        pop[k] = 0.15;
+      var W = A.W, H = A.H, GOAL = 50, MISS = 10;
+      var cols = W > H ? 4 : 3, rows = W > H ? 3 : 4;
+      var cw = Math.min((W - 20) / cols, (H - 20) / rows), ox = (W - cw * cols) / 2, oy = (H - cw * rows) / 2;
+      var holes = [], bops = 0, missed = 0, spawnT = 0.6, stings = 0, clock = 0;
+      for (var r = 0; r < rows; r++) for (var c = 0; c < cols; c++) {
+        holes.push({ x: ox + (c + 0.5) * cw, y: oy + (r + 0.6) * cw, who: null, t: 0, life: 0, hit: 0 });
       }
-      add();
-      add();
-      function canMove() {
-        for (var r = 0; r < N; r++) for (var c = 0; c < N; c++) {
-          var v = grid[r * N + c];
-          if (!v) return true;
-          if (c < N - 1 && grid[r * N + c + 1] === v) return true;
-          if (r < N - 1 && grid[(r + 1) * N + c] === v) return true;
-        }
-        return false;
+      function hud() { A.score('🐹 ' + bops + ' / ' + GOAL + '   Missed ' + missed + ' / ' + MISS); }
+      hud();
+      function spawn() {
+        var free = holes.filter(function (h) { return !h.who && h.hit <= 0; });
+        if (!free.length) return;
+        var h = free[A.randInt(free.length)];
+        h.who = Math.random() < 0.18 + bops * 0.002 ? 'bee' : 'ham';
+        h.life = Math.max(0.75, 1.6 - bops * 0.017);
+        h.t = 0;
       }
-      A.score('Biggest tile: 2');
       return {
-        swipe: function (d) {
-          var moved = false;
-          for (var line = 0; line < N; line++) {
-            var idx = [];
-            for (var k = 0; k < N; k++) {
-              if (d === 'left') idx.push(line * N + k);
-              else if (d === 'right') idx.push(line * N + (N - 1 - k));
-              else if (d === 'up') idx.push(k * N + line);
-              else idx.push((N - 1 - k) * N + line);
+        down: function (x, y) {
+          for (var i = 0; i < holes.length; i++) {
+            var h = holes[i];
+            if (!h.who || Math.abs(x - h.x) > cw * 0.45 || y < h.y - cw * 0.6 || y > h.y + cw * 0.3) continue;
+            if (h.who === 'ham') {
+              bops++;
+              h.hit = 0.35;
+              hud();
+              if (bops >= GOAL) A.win('You bopped ' + GOAL + ' hamsters!');
+            } else {
+              stings = 0.5;
+              missed++;
+              h.hit = 0.35;
+              hud();
+              if (missed >= MISS) A.lose('Ouch, a bee! You bopped ' + bops + ' hamsters.');
             }
-            var vals = idx.map(function (q) { return grid[q]; }).filter(function (v) { return v; }), out = [];
-            for (var j = 0; j < vals.length; j++) {
-              if (j + 1 < vals.length && vals[j] === vals[j + 1]) {
-                out.push(vals[j] * 2);
-                best = Math.max(best, vals[j] * 2);
-                pop[idx[out.length - 1]] = 0.15;
-                j++;
-              } else out.push(vals[j]);
-            }
-            while (out.length < N) out.push(0);
-            for (k = 0; k < N; k++) {
-              if (grid[idx[k]] !== out[k]) moved = true;
-              grid[idx[k]] = out[k];
+            h.who = null;
+            return;
+          }
+        },
+        update: function (dt) {
+          clock += dt;
+          if (stings > 0) stings -= dt;
+          spawnT -= dt;
+          if (spawnT <= 0) {
+            spawn();
+            if (bops > 15 && Math.random() < 0.35) spawn();
+            spawnT = Math.max(0.45, 1.0 - bops * 0.012);
+          }
+          for (var i = 0; i < holes.length; i++) {
+            var h = holes[i];
+            if (h.hit > 0) h.hit -= dt;
+            if (!h.who) continue;
+            h.t += dt;
+            if (h.t >= h.life) {
+              if (h.who === 'ham') {
+                missed++;
+                hud();
+                if (missed >= MISS) { A.lose('Too many hamsters got away! You bopped ' + bops + '.'); return; }
+              }
+              h.who = null;
             }
           }
-          if (!moved) return;
-          add();
-          A.score('Biggest tile: ' + best);
-          if (best >= GOAL) { A.win('You made the ' + GOAL + ' tile!'); return; }
-          if (!canMove()) A.lose('No more moves! Your biggest tile was ' + best + '.');
         },
-        update: function (dt) { for (var k in pop) { pop[k] -= dt; if (pop[k] <= 0) delete pop[k]; } },
         draw: function (g) {
-          g.fillStyle = '#fff7ed';
+          g.fillStyle = stings > 0 ? '#fca5a5' : '#86efac';
           g.fillRect(0, 0, W, H);
-          A.rr(g, ox, oy, size, size, 14);
-          g.fillStyle = '#d6c6b0';
-          g.fill();
-          for (var r = 0; r < N; r++) for (var c = 0; c < N; c++) {
-            var k = r * N + c, v = grid[k], s = pop[k] ? 1 + pop[k] : 1;
-            var x = ox + gap + c * (cs + gap), y = oy + gap + r * (cs + gap);
-            var w = cs * s, off = (w - cs) / 2;
-            A.rr(g, x - off, y - off, w, w, 10);
-            g.fillStyle = v ? (COL[v] || '#0f766e') : '#e7dccb';
+          for (var i = 0; i < holes.length; i++) {
+            var h = holes[i], rw = cw * 0.38;
+            g.save();
+            g.beginPath();
+            g.rect(h.x - cw / 2, h.y - cw, cw, cw);
+            g.clip();
+            if (h.who) {
+              var up = Math.min(1, h.t / 0.12, (h.life - h.t) / 0.12);
+              A.emoji(g, h.who === 'ham' ? '🐹' : '🐝', h.x, h.y + cw * 0.2 - up * cw * 0.45, cw * 0.5);
+            }
+            g.restore();
+            g.fillStyle = '#4d2c19';
+            g.beginPath();
+            g.ellipse ? g.ellipse(h.x, h.y + 4, rw, rw * 0.35, 0, 0, Math.PI * 2) : g.arc(h.x, h.y + 4, rw, 0, Math.PI * 2);
             g.fill();
-            if (v) A.text(g, String(v), x + cs / 2, y + cs / 2 + 2, cs * (v < 100 ? 0.46 : 0.36), v <= 4 ? '#78350f' : '#fff', 'center', '800');
+            if (h.hit > 0) A.emoji(g, '💥', h.x, h.y - cw * 0.3, cw * 0.4);
           }
         }
       };

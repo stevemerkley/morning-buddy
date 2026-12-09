@@ -1,7 +1,7 @@
 // Morning Buddy service worker: always asks the server for the newest copy
 // (skipping the browser's 10-minute cache) and falls back to the last saved
 // copy only when offline.
-var CACHE = 'morning-buddy-v3';
+var CACHE = 'morning-buddy-v4';
 
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) {
