@@ -160,7 +160,7 @@
 <div id="app"></div>
 <div id="corner"></div>
 <div id="settings"></div>
-<script src="games.js?v=5"></script>
+<script src="games.js?v=6"></script>
 
 <script>
 (function () {
@@ -181,8 +181,11 @@
   var RING_MAX_MS = 30 * 60 * 1000;
   var CELEBRATE_MS = 5000;
   var HOLD_SECONDS = 3;
-  var GAME_LOCK_MS = 10 * 60 * 1000;  // no games until 10 minutes after the alarm is turned off
+  var GAME_LOCK_MS = 20 * 60 * 1000;  // no games until 20 minutes after the alarm is turned off
   var GAME_PLAY_MS = 10 * 60 * 1000;  // play time, then back to the clock
+  var GAME_SHORT_MS = 5 * 60 * 1000;  // play time when the checklist is finished late
+  var LATE_AT = [7, 20];              // finished at or after 7:20 AM: only 5 minutes of games
+  var NO_GAME_AT = [7, 27];           // finished at or after 7:27 AM: no games today
   var GAME_BYE_MS = 5000;             // "time's up" message before the clock comes back
   var WEATHER_URL = 'https://api.open-meteo.com/v1/forecast?latitude=31.5455&longitude=-110.2773' +
     '&current=temperature_2m,weather_code,is_day' +
@@ -225,13 +228,24 @@
     return id;
   }
   // Today's game, once the checklist is finished; null otherwise.
+  // How long he may play, based on when the checklist was finished.
+  function playTimeFor(doneAt) {
+    var d = new Date(doneAt);
+    function at(hm) { return new Date(d.getFullYear(), d.getMonth(), d.getDate(), hm[0], hm[1], 0, 0).getTime(); }
+    if (doneAt >= at(NO_GAME_AT)) return 0;
+    if (doneAt >= at(LATE_AT)) return GAME_SHORT_MS;
+    return GAME_PLAY_MS;
+  }
   function gameToday() {
     if (!window.MBGames || load('morningDay', '') !== dayKey() || checks() !== ALL) return null;
     var g = load('game', null);
-    if (!g || g.day !== dayKey() || !window.MBGames.find(g.id)) {
-      g = { day: dayKey(), id: pickGame(), start: 0, over: false };
+    if (!g || g.day !== dayKey() || (g.id && !window.MBGames.find(g.id))) {
+      var done = load('doneAt', null);
+      var play = playTimeFor(done && done.day === dayKey() ? done.at : Date.now());
+      g = { day: dayKey(), id: play ? pickGame() : null, start: 0, over: !play, play: play };
       save('game', g);
     }
+    if (!g.play && g.id) g.play = GAME_PLAY_MS; // saved before play times existed
     return g;
   }
   function gameUnlockAt() { return load('silencedAt', 0) + GAME_LOCK_MS; }
@@ -509,7 +523,7 @@
     if (g && !g.over) {
       var now = Date.now();
       if (now < gameUnlockAt()) return 'wait';
-      if (!g.start || now < g.start + GAME_PLAY_MS + GAME_BYE_MS) return 'game';
+      if (!g.start || now < g.start + g.play + GAME_BYE_MS) return 'game';
       g.over = true;
       save('game', g);
     }
@@ -693,7 +707,7 @@
   }
   function updateGame() {
     if (!activeGame || !els.game) return;
-    var left = els.game.start + GAME_PLAY_MS - Date.now();
+    var left = els.game.start + els.game.play - Date.now();
     if (left > 0) {
       activeGame.setTime('⏱ ' + fmtLeft(left));
     } else if (!els.byeShown) {
@@ -729,7 +743,13 @@
       s.appendChild(el('div', 'listWx', wxEmoji(weather) + ' ' + weather.temp + '° now, high ' +
         weather.high + '°' + (tip ? '  —  ' + tip : '')));
     }
-    s.appendChild(el('div', 'progressText', count + ' of ' + TASKS.length + ' done'));
+    var gmNote = '';
+    if (done && window.MBGames) {
+      var gt = gameToday();
+      gmNote = !gt || !gt.play ? '  ·  No game today. Finish by 7:20 for game time!' :
+        gt.play < GAME_PLAY_MS ? '  ·  🎮 5 minutes of game time today' : '  ·  🎮 10 minutes of game time!';
+    }
+    s.appendChild(el('div', 'progressText', count + ' of ' + TASKS.length + ' done' + gmNote));
     var bar = el('div', 'bar');
     var fill = el('div', 'fill');
     fill.style.width = (100 * count / TASKS.length) + '%';
@@ -759,6 +779,7 @@
     setChecks(after);
     if (after === ALL) {
       // celebrate for 5 seconds, then back to the clock until the next alarm
+      save('doneAt', { day: dayKey(), at: Date.now() });
       celebrateUntil = Date.now() + CELEBRATE_MS;
       playDone();
       setTimeout(function () { render(false); }, CELEBRATE_MS + 100);
@@ -833,10 +854,13 @@
         var gm = window.MBGames.find(g.id);
         gmsg = 'Today\'s game: ' + gm.emoji + ' ' + gm.name + (Date.now() < gameUnlockAt() ?
           ' (unlocks at ' + fmtTime(new Date(gameUnlockAt()).getHours(), new Date(gameUnlockAt()).getMinutes()) + ')' : '');
+      } else if (g && !g.id) {
+        gmsg = 'No mini game today: the checklist was finished after 7:27.';
       } else if (g) {
         gmsg = 'Today\'s game (' + window.MBGames.find(g.id).name + ') is finished.';
       } else {
-        gmsg = 'A random mini game unlocks after the checklist is done, at least 10 minutes after the alarm is turned off. Play time is 10 minutes.';
+        gmsg = 'A random mini game unlocks after the checklist is done, at least 20 minutes after the alarm is turned off. ' +
+          'Play time is 10 minutes, or 5 minutes if the checklist is finished after 7:20. No games if it\'s finished after 7:27.';
       }
       p.appendChild(el('div', 'note', gmsg));
       var tryGames = el('button', 'btn', '🎮 Try the mini games');
