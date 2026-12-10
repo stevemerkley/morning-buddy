@@ -1250,75 +1250,141 @@
     }
   });
 
-  // ------------------------------------------------------------ 8. Brick Smash (bricks and ball)
+  // ------------------------------------------------------------ 8. Brick Smash (bricks and ball, with power-ups)
   def({
     id: 'bricks', name: 'Brick Smash', emoji: '🎱',
-    how: 'Slide your finger to move the paddle and bounce the ball. Smash every brick to win! You have 3 balls.',
+    how: 'Slide your finger to move the paddle and bounce the ball. Smash every brick to win! Bricks with a ⭐ drop a prize: catch it with your paddle. Silver bricks take two hits. You have 3 balls.',
     make: function (A) {
       var W = A.W, H = A.H, COLS = 8, ROWS = 6;
-      var pw = Math.max(70, W * 0.22), ph = 12, py = H - 40, br = 8;
-      var px = W / 2, target = W / 2, lives = 3, ball, bricks = [], left = 0;
+      var basePw = Math.max(70, W * 0.22), pw = basePw, ph = 12, py = H - 40, br = 8;
+      var px = W / 2, target = W / 2, lives = 3, balls = [], bricks = [], left = 0, drops = [], notes = [];
+      var bigT = 0, fireT = 0, slowT = 0, clock = 0;
       var bw = (W - 16) / COLS, bh = Math.min(22, H * 0.045), top = Math.max(30, H * 0.08);
-      var COLORS = ['#ef4444', '#f97316', '#facc15', '#22c55e', '#3b82f6', '#a855f7'];
+      var COLORS = ['#cbd5e1', '#f97316', '#facc15', '#22c55e', '#3b82f6', '#a855f7'];
+      // prizes: big paddle, three balls, fireball, slow ball, extra life
+      var PRIZES = [
+        { k: 'big', label: 'BIG', color: '#22c55e', msg: 'Big paddle!' },
+        { k: 'multi', label: 'x3', color: '#3b82f6', msg: 'Three balls!' },
+        { k: 'fire', label: '🔥', color: '#ef4444', msg: 'Fireball!' },
+        { k: 'slow', label: '🐢', color: '#a855f7', msg: 'Slow ball!' },
+        { k: 'life', label: '❤️', color: '#ec4899', msg: 'Extra ball!' }
+      ];
       for (var r = 0; r < ROWS; r++) for (var c = 0; c < COLS; c++) {
-        bricks.push({ x: 8 + c * bw, y: top + r * (bh + 4), alive: true, color: COLORS[r] });
+        bricks.push({ x: 8 + c * bw, y: top + r * (bh + 4), alive: true, color: COLORS[r], hits: r === 0 ? 2 : 1, prize: null });
         left++;
       }
+      // 10 prize bricks, at least two of each kind, never in the silver row
+      var spots = A.shuffle(bricks.filter(function (b) { return b.hits === 1; })).slice(0, 10);
+      spots.forEach(function (b, i) { b.prize = PRIZES[i % PRIZES.length]; });
       var baseSp = Math.max(260, H * 0.5);
-      function reset() { ball = { x: px, y: py - br - 1, vx: 0, vy: 0, stuck: true, sp: baseSp }; }
-      reset();
+      function speedNow() { return slowT > 0 ? baseSp * 0.65 : baseSp; }
+      function newBall() { balls = [{ x: px, y: py - br - 1, vx: 0, vy: 0, stuck: true, sp: baseSp }]; }
+      newBall();
       function hud() { A.score('Bricks ' + left + '  ' + A.hearts(lives)); }
       hud();
+      function note(t) { notes.push({ t: t, life: 1.6 }); }
       function launch() {
-        if (!ball.stuck) return;
-        ball.stuck = false;
-        var ang = A.rand(-0.4, 0.4);
-        ball.vx = Math.sin(ang) * ball.sp;
-        ball.vy = -Math.cos(ang) * ball.sp;
+        for (var i = 0; i < balls.length; i++) {
+          var b = balls[i];
+          if (!b.stuck) continue;
+          b.stuck = false;
+          var ang = A.rand(-0.4, 0.4);
+          b.vx = Math.sin(ang) * b.sp;
+          b.vy = -Math.cos(ang) * b.sp;
+        }
+      }
+      function setSpeed(b, sp) {
+        var cur = Math.sqrt(b.vx * b.vx + b.vy * b.vy) || 1;
+        b.vx = b.vx / cur * sp;
+        b.vy = b.vy / cur * sp;
+        b.sp = sp;
+      }
+      function catchPrize(p) {
+        note(p.msg);
+        if (p.k === 'big') bigT = 15;
+        else if (p.k === 'fire') fireT = 8;
+        else if (p.k === 'life') { lives = Math.min(lives + 1, 5); hud(); }
+        else if (p.k === 'slow') { slowT = 10; balls.forEach(function (b) { if (!b.stuck) setSpeed(b, baseSp * 0.65); }); }
+        else if (p.k === 'multi') {
+          var src = null;
+          for (var i = 0; i < balls.length; i++) if (!balls[i].stuck) src = balls[i];
+          if (!src) { launch(); src = balls[0]; }
+          for (var k = -1; k <= 1; k += 2) {
+            var ang = Math.atan2(src.vx, -src.vy) + k * 0.5, sp = src.sp;
+            balls.push({ x: src.x, y: src.y, vx: Math.sin(ang) * sp, vy: -Math.abs(Math.cos(ang) * sp), stuck: false, sp: sp });
+          }
+        }
+      }
+      function smash(b) {
+        b.hits--;
+        if (b.hits > 0) return;
+        b.alive = false;
+        left--;
+        if (b.prize) drops.push({ x: b.x + bw / 2, y: b.y + bh / 2, p: b.prize });
+        hud();
+      }
+      function moveBall(ball, d) {
+        ball.x += ball.vx * d;
+        ball.y += ball.vy * d;
+        if (ball.x < br) { ball.x = br; ball.vx = Math.abs(ball.vx); }
+        if (ball.x > W - br) { ball.x = W - br; ball.vx = -Math.abs(ball.vx); }
+        if (ball.y < br) { ball.y = br; ball.vy = Math.abs(ball.vy); }
+        if (ball.vy > 0 && ball.y + br >= py && ball.y + br <= py + ph + 12 && Math.abs(ball.x - px) < pw / 2 + br) {
+          var off = A.clamp((ball.x - px) / (pw / 2), -1, 1) * 1.05;
+          ball.sp = Math.min(speedNow() * 1.6, Math.max(ball.sp, speedNow()) * 1.02);
+          if (slowT > 0) ball.sp = Math.min(ball.sp, baseSp * 0.75);
+          ball.vx = Math.sin(off) * ball.sp;
+          ball.vy = -Math.cos(off) * ball.sp;
+        }
+        for (var i = 0; i < bricks.length; i++) {
+          var b = bricks[i];
+          if (!b.alive) continue;
+          var nx = A.clamp(ball.x, b.x + 1, b.x + bw - 1), ny = A.clamp(ball.y, b.y, b.y + bh);
+          var dx = ball.x - nx, dy = ball.y - ny;
+          if (dx * dx + dy * dy > br * br) continue;
+          if (fireT > 0) { b.hits = 1; smash(b); continue; } // fireball plows straight through
+          smash(b);
+          if (Math.abs(dx) > Math.abs(dy)) ball.vx = dx > 0 ? Math.abs(ball.vx) : -Math.abs(ball.vx);
+          else ball.vy = dy > 0 ? Math.abs(ball.vy) : -Math.abs(ball.vy);
+          break;
+        }
       }
       return {
         down: function (x) { target = x; },
         move: function (x) { target = x; },
+        _peek: function () { return { balls: balls, drops: drops, left: left, pw: pw, fire: fireT, slow: slowT, big: bigT, lives: lives }; },
         tap: function () { launch(); },
         up: function () { launch(); },
         key: function (k) { if (k === 'left') target = px - 50; else if (k === 'right') target = px + 50; else launch(); },
         update: function (dt) {
+          clock += dt;
+          if (bigT > 0) bigT -= dt;
+          if (fireT > 0) fireT -= dt;
+          if (slowT > 0) slowT -= dt;
+          var wantPw = bigT > 0 ? basePw * 1.7 : basePw;
+          pw += (wantPw - pw) * Math.min(1, dt * 8);
           px += (A.clamp(target, pw / 2, W - pw / 2) - px) * Math.min(1, dt * 18);
-          if (ball.stuck) { ball.x = px; ball.y = py - br - 1; return; }
-          var steps = 2;
-          for (var s = 0; s < steps; s++) {
-            var d = dt / steps;
-            ball.x += ball.vx * d;
-            ball.y += ball.vy * d;
-            if (ball.x < br) { ball.x = br; ball.vx = Math.abs(ball.vx); }
-            if (ball.x > W - br) { ball.x = W - br; ball.vx = -Math.abs(ball.vx); }
-            if (ball.y < br) { ball.y = br; ball.vy = Math.abs(ball.vy); }
-            if (ball.vy > 0 && ball.y + br >= py && ball.y + br <= py + ph + 12 && Math.abs(ball.x - px) < pw / 2 + br) {
-              var off = A.clamp((ball.x - px) / (pw / 2), -1, 1) * 1.05;
-              ball.sp = Math.min(baseSp * 1.6, ball.sp * 1.02);
-              ball.vx = Math.sin(off) * ball.sp;
-              ball.vy = -Math.cos(off) * ball.sp;
-            }
-            for (var i = 0; i < bricks.length; i++) {
-              var b = bricks[i];
-              if (!b.alive) continue;
-              var nx = A.clamp(ball.x, b.x + 1, b.x + bw - 1), ny = A.clamp(ball.y, b.y, b.y + bh);
-              var dx = ball.x - nx, dy = ball.y - ny;
-              if (dx * dx + dy * dy > br * br) continue;
-              b.alive = false;
-              left--;
-              hud();
-              if (Math.abs(dx) > Math.abs(dy)) ball.vx = dx > 0 ? Math.abs(ball.vx) : -Math.abs(ball.vx);
-              else ball.vy = dy > 0 ? Math.abs(ball.vy) : -Math.abs(ball.vy);
-              if (left === 0) { A.win('Every brick smashed!'); return; }
-              break;
-            }
+          for (var n = notes.length - 1; n >= 0; n--) { notes[n].life -= dt; if (notes[n].life <= 0) notes.splice(n, 1); }
+          for (var i = drops.length - 1; i >= 0; i--) {
+            var dr = drops[i];
+            dr.y += 120 * dt;
+            if (dr.y > py - 8 && dr.y < py + ph + 8 && Math.abs(dr.x - px) < pw / 2 + 14) { catchPrize(dr.p); drops.splice(i, 1); }
+            else if (dr.y > H + 20) drops.splice(i, 1);
           }
-          if (ball.y > H + 20) {
+          for (var j = balls.length - 1; j >= 0; j--) {
+            var ball = balls[j];
+            if (ball.stuck) { ball.x = px; ball.y = py - br - 1; continue; }
+            for (var s = 0; s < 2; s++) moveBall(ball, dt / 2);
+            if (left === 0) { A.win('Every brick smashed!'); return; }
+            if (ball.y > H + 20) balls.splice(j, 1);
+          }
+          if (!balls.length) {
             lives--;
             hud();
             if (lives <= 0) { A.lose(left + ' bricks were left. Try again!'); return; }
-            reset();
+            bigT = fireT = slowT = 0;
+            drops = [];
+            newBall();
           }
         },
         draw: function (g) {
@@ -1328,14 +1394,40 @@
             var b = bricks[i];
             if (!b.alive) continue;
             A.rr(g, b.x + 2, b.y, bw - 4, bh, 5);
-            g.fillStyle = b.color;
+            g.fillStyle = b.hits > 1 ? '#e2e8f0' : (b.color === '#cbd5e1' ? '#94a3b8' : b.color);
             g.fill();
+            if (b.hits > 1) { g.fillStyle = 'rgba(255,255,255,0.7)'; g.fillRect(b.x + 6, b.y + 3, bw - 12, 3); }
+            if (b.prize) A.emoji(g, '⭐', b.x + bw / 2, b.y + bh / 2, bh * 0.7);
+          }
+          for (var d = 0; d < drops.length; d++) {
+            var dr = drops[d];
+            A.rr(g, dr.x - 20, dr.y - 11, 40, 22, 11);
+            g.fillStyle = dr.p.color;
+            g.fill();
+            g.strokeStyle = '#fff';
+            g.lineWidth = 2;
+            g.stroke();
+            if (dr.p.label.length > 2) A.text(g, dr.p.label, dr.x, dr.y + 1, 13, '#fff', 'center', '800');
+            else if (dr.p.k === 'multi') A.text(g, dr.p.label, dr.x, dr.y + 1, 14, '#fff', 'center', '800');
+            else A.emoji(g, dr.p.label, dr.x, dr.y, 15);
           }
           A.rr(g, px - pw / 2, py, pw, ph, 6);
-          g.fillStyle = '#e5e7eb';
+          g.fillStyle = bigT > 0 && (bigT > 2 || Math.floor(bigT * 6) % 2) ? '#86efac' : '#e5e7eb';
           g.fill();
-          A.circle(g, ball.x, ball.y, br, '#fde047');
-          if (ball.stuck) A.text(g, 'Tap to launch!', W / 2, H * 0.62, 22, '#fff');
+          for (var k = 0; k < balls.length; k++) {
+            var bl = balls[k];
+            if (fireT > 0) {
+              A.circle(g, bl.x, bl.y, br + 4 + Math.sin(clock * 20) * 1.5, 'rgba(249,115,22,0.5)');
+              A.circle(g, bl.x, bl.y, br, '#f97316');
+            } else A.circle(g, bl.x, bl.y, br, slowT > 0 ? '#c4b5fd' : '#fde047');
+          }
+          if (balls.length && balls[0].stuck) A.text(g, 'Tap to launch!', W / 2, H * 0.62, 22, '#fff');
+          for (var n = 0; n < notes.length; n++) {
+            var nt = notes[n];
+            g.globalAlpha = Math.min(1, nt.life);
+            A.text(g, nt.t, W / 2, H * 0.55 - (1.6 - nt.life) * 30 - n * 28, 26, '#fde047', 'center', '800');
+            g.globalAlpha = 1;
+          }
         }
       };
     }
