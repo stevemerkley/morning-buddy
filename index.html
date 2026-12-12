@@ -173,7 +173,20 @@
     ['Turn Off Lights', '💡'], ['Comb Hair', '💇'],
     ['Plug Phone Back Into Charger', '🔌']
   ];
-  var ALL = (1 << TASKS.length) - 1;
+  // Weekend mornings get their own lists, built from the weekday one.
+  var TASKS_SAT = TASKS.slice(0, 7).concat([
+    ['Special Job: Finish Cleaning out the Car', '🚗']
+  ], TASKS.slice(7));
+  var TASKS_SUN = [TASKS[0],
+    ['Get Dressed in Church Clothes', '👔', '(with socks!)'],
+    ['No TV unless church shows:', '📺', 'must ask Mom or Dad first!']
+  ].concat(TASKS.slice(2));
+  // Today's checklist (Saturday and Sunday have their own).
+  function tasks() {
+    var wd = new Date().getDay();
+    return wd === 6 ? TASKS_SAT : wd === 0 ? TASKS_SUN : TASKS;
+  }
+  function allDone() { return (1 << tasks().length) - 1; }
   var DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   var DAY_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July',
@@ -215,7 +228,7 @@
   }
   function setChecks(mask) { save('checks', { day: dayKey(), mask: mask }); }
   function startMorning() { save('morningDay', dayKey()); save('silencedAt', Date.now()); setChecks(0); }
-  function checklistActive() { return load('morningDay', '') === dayKey() && checks() !== ALL; }
+  function checklistActive() { return load('morningDay', '') === dayKey() && checks() !== allDone(); }
 
   // ------------------------------------------------------------ daily game
   // One game a day, picked at random without repeats until all have been played.
@@ -237,7 +250,7 @@
     return GAME_PLAY_MS;
   }
   function gameToday() {
-    if (!window.MBGames || load('morningDay', '') !== dayKey() || checks() !== ALL) return null;
+    if (!window.MBGames || load('morningDay', '') !== dayKey() || checks() !== allDone()) return null;
     var g = load('game', null);
     if (!g || g.day !== dayKey() || (g.id && !window.MBGames.find(g.id))) {
       var done = load('doneAt', null);
@@ -731,10 +744,11 @@
 
   // ---- checklist ----
   function buildList() {
+    var list = tasks();
     var mask = checks();
-    var done = mask === ALL;
+    var done = mask === allDone();
     var count = 0;
-    for (var i = 0; i < TASKS.length; i++) if (mask & (1 << i)) count++;
+    for (var i = 0; i < list.length; i++) if (mask & (1 << i)) count++;
 
     var s = el('div', 'screen list' + (done ? ' done' : ''));
     s.appendChild(el('div', 'listTitle', done ? '🎉 All done! Great job!' : 'Good morning! ☀️'));
@@ -749,15 +763,15 @@
       gmNote = !gt || !gt.play ? '  ·  No game today. Finish by 7:20 for game time!' :
         gt.play < GAME_PLAY_MS ? '  ·  🎮 5 minutes of game time today' : '  ·  🎮 10 minutes of game time!';
     }
-    s.appendChild(el('div', 'progressText', count + ' of ' + TASKS.length + ' done' + gmNote));
+    s.appendChild(el('div', 'progressText', count + ' of ' + list.length + ' done' + gmNote));
     var bar = el('div', 'bar');
     var fill = el('div', 'fill');
-    fill.style.width = (100 * count / TASKS.length) + '%';
+    fill.style.width = (100 * count / list.length) + '%';
     bar.appendChild(fill);
     s.appendChild(bar);
 
     var rows = el('div', 'rows');
-    TASKS.forEach(function (t, idx) {
+    list.forEach(function (t, idx) {
       var checked = (mask & (1 << idx)) !== 0;
       var r = el('div', 'row' + (checked ? ' checked' : ''));
       r.appendChild(el('div', 'emoji', t[1]));
@@ -774,10 +788,10 @@
 
   function toggleTask(idx) {
     var before = checks();
-    if (before === ALL) return; // already celebrating
+    if (before === allDone()) return; // already celebrating
     var after = before ^ (1 << idx);
     setChecks(after);
-    if (after === ALL) {
+    if (after === allDone()) {
       // celebrate for 5 seconds, then back to the clock until the next alarm
       save('doneAt', { day: dayKey(), at: Date.now() });
       celebrateUntil = Date.now() + CELEBRATE_MS;
