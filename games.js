@@ -188,7 +188,7 @@
       var my = token;
       scoreEl.textContent = '';
       var api = {
-        W: W, H: H, rr: rr, text: text, circle: circle, rand: rand, randInt: randInt,
+        W: W, H: H, scale: S, rr: rr, text: text, circle: circle, rand: rand, randInt: randInt,
         shuffle: shuffle, clamp: clamp, hearts: hearts,
         emoji: function (gg, c, x, y, s, f, r) { emoji(gg, c, x, y, s, f, r); },
         score: function (t) { if (my === token) scoreEl.textContent = t; },
@@ -1180,6 +1180,8 @@
   });
 
   // ------------------------------------------------------------ 7. Snack Snake
+  // The snake still lives on a grid, but it is drawn sliding smoothly between
+  // squares, and a swipe turns it as soon as the finger moves (no need to lift).
   def({
     id: 'snake', name: 'Snack Snake', emoji: '🐍',
     how: 'Swipe to turn the snake. Eat 25 apples to win! Don\'t bump into the walls or your own tail.',
@@ -1188,8 +1190,30 @@
       var cs = Math.floor(Math.min(W, H) / 13), cols = Math.floor((W - 8) / cs), rows = Math.floor((H - 8) / cs);
       var ox = (W - cols * cs) / 2, oy = (H - rows * cs) / 2;
       var cy = Math.floor(rows / 2), snake = [[3, cy], [2, cy], [1, cy]], dir = 'right', queue = [], t = 0, apple, eaten = 0, grow = 0;
+      var prev = snake.map(function (s) { return [s[0] - 1, s[1]]; });
+      var bitten = null, bittenT = 0, over = false;
       var D = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
       var REV = { up: 'down', down: 'up', left: 'right', right: 'left' };
+      // touch tracking for turning mid-swipe
+      var ax = 0, ay = 0, turned = false, skipSwipe = false;
+
+      // the grass never changes, so draw it once
+      var bg = document.createElement('canvas');
+      (function () {
+        var k = Math.min(2, window.devicePixelRatio || 1) * (A.scale || 1);
+        bg.width = Math.ceil(W * k);
+        bg.height = Math.ceil(H * k);
+        var b = bg.getContext('2d');
+        b.scale(k, k);
+        b.fillStyle = '#365314';
+        b.fillRect(0, 0, W, H);
+        for (var r = 0; r < rows; r++) for (var c = 0; c < cols; c++) {
+          b.fillStyle = (r + c) % 2 ? '#84cc16' : '#a3e635';
+          b.fillRect(ox + c * cs, oy + r * cs, cs, cs);
+        }
+      })();
+
+      function speed() { return Math.max(0.12, 0.2 - eaten * 0.003); }
       function placeApple() {
         while (true) {
           var a = [A.randInt(cols), A.randInt(rows)], ok = true;
@@ -1197,49 +1221,96 @@
           if (ok) { apple = a; return; }
         }
       }
+      function turn(d) {
+        var lastD = queue.length ? queue[queue.length - 1] : dir;
+        if (d !== lastD && d !== REV[lastD] && queue.length < 2) queue.push(d);
+      }
+      function step() {
+        if (queue.length) dir = queue.shift();
+        var h = snake[0], nx = h[0] + D[dir][0], ny = h[1] + D[dir][1];
+        if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) { over = true; A.lose('Bonk! You ate ' + eaten + ' apples.'); return; }
+        for (var i = 0; i < snake.length - (grow ? 0 : 1); i++) {
+          if (snake[i][0] === nx && snake[i][1] === ny) { over = true; A.lose('Oops, you bit your tail! You ate ' + eaten + ' apples.'); return; }
+        }
+        prev = snake.map(function (s) { return [s[0], s[1]]; });
+        snake.unshift([nx, ny]);
+        if (grow) grow--; else snake.pop();
+        if (nx === apple[0] && ny === apple[1]) {
+          eaten++;
+          grow += 2;
+          A.score('🍎 ' + eaten + ' / ' + GOAL);
+          if (eaten >= GOAL) { A.win('You ate all ' + GOAL + ' apples!'); return; }
+          // keep showing the eaten apple until the head slides onto it
+          bitten = apple;
+          bittenT = 0;
+          placeApple();
+        }
+      }
+      function cx(c) { return ox + (c + 0.5) * cs; }
+      function cyy(r) { return oy + (r + 0.5) * cs; }
+
       placeApple();
       A.score('🍎 0 / ' + GOAL);
       return {
+        down: function (x, y) { ax = x; ay = y; turned = false; skipSwipe = false; },
+        move: function (x, y) {
+          var dx = x - ax, dy = y - ay;
+          if (Math.abs(dx) < 16 && Math.abs(dy) < 16) return;
+          turn(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up'));
+          ax = x;
+          ay = y;
+          turned = true;
+        },
+        up: function () { skipSwipe = turned; },
+        tap: function () { skipSwipe = false; },
         swipe: function (d) {
-          var lastD = queue.length ? queue[queue.length - 1] : dir;
-          if (d !== lastD && d !== REV[lastD] && queue.length < 2) queue.push(d);
+          if (skipSwipe) { skipSwipe = false; return; }
+          turn(d);
         },
         update: function (dt) {
+          if (over) return;
           t += dt;
-          var spd = Math.max(0.12, 0.2 - eaten * 0.003);
-          if (t < spd) return;
-          t = 0;
-          if (queue.length) dir = queue.shift();
-          var h = snake[0], nx = h[0] + D[dir][0], ny = h[1] + D[dir][1];
-          if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) { A.lose('Bonk! You ate ' + eaten + ' apples.'); return; }
-          for (var i = 0; i < snake.length - (grow ? 0 : 1); i++) {
-            if (snake[i][0] === nx && snake[i][1] === ny) { A.lose('Oops, you bit your tail! You ate ' + eaten + ' apples.'); return; }
-          }
-          snake.unshift([nx, ny]);
-          if (grow) grow--; else snake.pop();
-          if (nx === apple[0] && ny === apple[1]) {
-            eaten++;
-            grow += 2;
-            A.score('🍎 ' + eaten + ' / ' + GOAL);
-            if (eaten >= GOAL) { A.win('You ate all ' + GOAL + ' apples!'); return; }
-            placeApple();
+          if (bitten) { bittenT += dt; if (bittenT > speed() * 0.6) bitten = null; }
+          var spd = speed();
+          while (t >= spd && !over) {
+            t -= spd;
+            step();
           }
         },
         draw: function (g) {
-          g.fillStyle = '#365314';
-          g.fillRect(0, 0, W, H);
-          for (var r = 0; r < rows; r++) for (var c = 0; c < cols; c++) {
-            g.fillStyle = (r + c) % 2 ? '#84cc16' : '#a3e635';
-            g.fillRect(ox + c * cs, oy + r * cs, cs, cs);
+          g.drawImage(bg, 0, 0, W, H);
+          A.emoji(g, '🍎', cx(apple[0]), cyy(apple[1]), cs * 0.85);
+          if (bitten) A.emoji(g, '🍎', cx(bitten[0]), cyy(bitten[1]), cs * 0.85);
+
+          // how far through the current step we are (0 to 1), so it glides between squares
+          var f = over ? 1 : Math.min(1, t / speed());
+          var n = snake.length, pt = prev[prev.length - 1];
+          var hx = cx(prev[0][0] + (snake[0][0] - prev[0][0]) * f), hy = cyy(prev[0][1] + (snake[0][1] - prev[0][1]) * f);
+          var tl = snake[n - 1];
+          var tx = cx(pt[0] + (tl[0] - pt[0]) * f), ty = cyy(pt[1] + (tl[1] - pt[1]) * f);
+          var pts = [[hx, hy]];
+          for (var i = 1; i < n - 1; i++) pts.push([cx(snake[i][0]), cyy(snake[i][1])]);
+          pts.push([tx, ty]);
+
+          g.lineCap = 'round';
+          g.lineJoin = 'round';
+          function body(w, color) {
+            g.beginPath();
+            g.moveTo(pts[0][0], pts[0][1]);
+            for (var j = 1; j < pts.length; j++) g.lineTo(pts[j][0], pts[j][1]);
+            g.lineWidth = w;
+            g.strokeStyle = color;
+            g.stroke();
           }
-          A.emoji(g, '🍎', ox + (apple[0] + 0.5) * cs, oy + (apple[1] + 0.5) * cs, cs * 0.85);
-          for (var i = snake.length - 1; i >= 0; i--) {
-            var s = snake[i];
-            A.rr(g, ox + s[0] * cs + 1, oy + s[1] * cs + 1, cs - 2, cs - 2, cs * 0.35);
-            g.fillStyle = i === 0 ? '#1d4ed8' : (i % 2 ? '#3b82f6' : '#60a5fa');
-            g.fill();
-          }
-          var h = snake[0], hx = ox + (h[0] + 0.5) * cs, hy = oy + (h[1] + 0.5) * cs, d = D[dir];
+          body(cs * 0.86, '#1d4ed8');
+          body(cs * 0.66, '#3b82f6');
+          body(cs * 0.22, '#93c5fd');
+
+          // head and eyes, facing the way it is moving
+          var d = [snake[0][0] - prev[0][0], snake[0][1] - prev[0][1]];
+          if (!d[0] && !d[1]) d = D[dir];
+          A.circle(g, hx, hy, cs * 0.47, '#1d4ed8');
+          A.circle(g, hx, hy, cs * 0.37, '#2563eb');
           var px = -d[1], py = d[0];
           for (var e = -1; e <= 1; e += 2) {
             A.circle(g, hx + d[0] * cs * 0.15 + px * e * cs * 0.2, hy + d[1] * cs * 0.15 + py * e * cs * 0.2, cs * 0.13, '#fff');
